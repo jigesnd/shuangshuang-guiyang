@@ -1,0 +1,110 @@
+# ============================================================
+# 爽爽贵阳 · Docker Compose
+# 一键启动: docker-compose up -d
+# ============================================================
+version: '3.8'
+
+services:
+  # ==================== 后端 API ====================
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: guiyang-api
+    ports:
+      - "8000:8000"
+    environment:
+      - LLM_API_KEY=${LLM_API_KEY}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      - LLM_MODEL=${LLM_MODEL:-deepseek-chat}
+      - AMAP_API_KEY=${AMAP_API_KEY}
+      - REDIS_HOST=redis
+      - CHROMA_PERSIST_DIR=/app/data/vector_store
+      - VECTOR_DB_TYPE=${VECTOR_DB_TYPE:-chromadb}
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - guiyang-net
+
+  # ==================== Redis 缓存 ====================
+  redis:
+    image: redis:7-alpine
+    container_name: guiyang-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - guiyang-net
+
+  # ==================== RAGFlow (可选) ====================
+  # 如果使用 RAGFlow 作为核心 RAG 引擎，取消以下注释
+  # 注意：RAGFlow 需要额外配置，详见 https://github.com/infiniflow/ragflow
+  #
+  # ragflow:
+  #   image: infiniflow/ragflow:latest
+  #   container_name: guiyang-ragflow
+  #   ports:
+  #     - "9380:9380"
+  #   environment:
+  #     - RAGFLOW_API_KEY=${RAGFLOW_API_KEY}
+  #   volumes:
+  #     - ragflow-data:/opt/ragflow/data
+  #   restart: unless-stopped
+  #   networks:
+  #     - guiyang-net
+
+  # ==================== Milvus 向量数据库 (可选) ====================
+  # 如果使用 Milvus 替代 ChromaDB，取消以下注释
+  #
+  # milvus:
+  #   image: milvusdb/milvus:v2.4.0
+  #   container_name: guiyang-milvus
+  #   ports:
+  #     - "19530:19530"
+  #     - "9091:9091"
+  #   environment:
+  #     ETCD_ENDPOINTS: etcd:2379
+  #     MINIO_ADDRESS: minio:9000
+  #   volumes:
+  #     - milvus-data:/var/lib/milvus
+  #   depends_on:
+  #     - etcd
+  #     - minio
+  #   networks:
+  #     - guiyang-net
+
+  # ==================== 前端 (开发模式) ====================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.frontend
+    container_name: guiyang-frontend
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend/src:/app/src
+    depends_on:
+      - api
+    restart: unless-stopped
+    networks:
+      - guiyang-net
+
+volumes:
+  redis-data:
+  # ragflow-data:
+  # milvus-data:
+
+networks:
+  guiyang-net:
+    driver: bridge
